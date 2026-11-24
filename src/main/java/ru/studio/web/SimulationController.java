@@ -1,46 +1,58 @@
+package ru.studio.web;
+
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import ru.studio.model.SimulationConfig;
+import ru.studio.service.SimulationService;
+import ru.studio.service.CsvExporter;
+import ru.studio.web.dto.ExperimentDto;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 /** HTTP-маршруты страницы и расчёта. Каждый запрос задаёт собственный эксперимент. */
-final class SimulationController {
+public final class SimulationController {
     private final SimulationService service;
+    private final ObjectMapper json = new ObjectMapper();
+    private final CsvExporter csvExporter = new CsvExporter();
 
-    SimulationController(SimulationService service) {
+    public SimulationController(SimulationService service) {
         this.service = service;
     }
 
-    void register(HttpServer server) {
+    public void register(HttpServer server) {
         server.createContext("/api/parameters", x -> {
-            if (acceptGet(x)) send(x, 200, "application/json", Protocol.parameters());
+            if (acceptGet(x)) send(x, 200, "application/json", json.writeValueAsString(ParameterCatalog.PARAMETERS));
         });
         server.createContext("/api/run", x -> experiment(x, false));
         server.createContext("/protocol.csv", x -> experiment(x, true));
         server.createContext("/", this::page);
     }
 
+    /**
+     * Проверяет конфигурацию запроса, запускает независимый эксперимент и возвращает JSON или CSV.
+     * Ошибки полей формы возвращаются с кодом 400 и ключами параметров.
+     */
     private void experiment(HttpExchange x, boolean csv) throws IOException {
         if (!acceptGet(x)) return;
         try {
             SimulationConfig config = parseConfig(x.getRequestURI().getRawQuery());
             SimulationService.Result result = service.run(config);
             if (csv) x.getResponseHeaders().set("Content-Disposition", "attachment; filename=protocol.csv");
-            send(x, 200, csv ? "text/csv" : "application/json", csv ? result.csv() : result.json());
-        } catch (SimulationConfig.Invalid e) {
-            send(x, 400, "application/json", Protocol.errors(e.errors));
+            send(x, 200, csv ? "text/csv" : "application/json", csv ? csvExporter.export(result) : json.writeValueAsString(ExperimentDto.from(result)));
+        } catch (ParameterCatalog.Invalid e) {
+            send(x, 400, "application/json", json.writeValueAsString(Map.of("errors", e.errors())));
         } catch (IllegalArgumentException e) {
             send(x, 400, "application/json", "{\"error\":\"Некорректные параметры запроса\"}");
         }
     }
 
+    /** Декодирует прежний набор query-параметров; пустой запрос означает вариант 30. */
     static SimulationConfig parseConfig(String query) {
-        if (query == null || query.isEmpty()) return SimulationConfig.defaults();
+        if (query == null || query.isEmpty()) return ParameterCatalog.parse(ParameterCatalog.defaultValues());
         Map<String, String> values = new LinkedHashMap<>();
         for (String pair : query.split("&")) {
             String[] parts = pair.split("=", 2);
@@ -48,7 +60,7 @@ final class SimulationController {
             String value = parts.length == 2 ? URLDecoder.decode(parts[1], StandardCharsets.UTF_8) : "";
             values.put(key, value);
         }
-        return new SimulationConfig(values);
+        return ParameterCatalog.parse(values);
     }
 
     private void page(HttpExchange x) throws IOException {
@@ -56,7 +68,7 @@ final class SimulationController {
         String path = x.getRequestURI().getPath();
         String type = switch (path) {
             case "/" -> "text/html";
-            case "/app.js" -> "text/javascript";
+            case "/app.js", "/diagram.js", "/parameters.js", "/playback.js", "/dom.js" -> "text/javascript";
             case "/style.css" -> "text/css";
             default -> null;
         };
@@ -64,8 +76,14 @@ final class SimulationController {
             send(x, 404, "text/plain", "Страница не найдена");
             return;
         }
-        Path file = Path.of("web", path.equals("/") ? "index.html" : path.substring(1));
-        send(x, 200, type, Files.readString(file));
+        String resource = "/static/" + (path.equals("/") ? "index.html" : path.substring(1));
+        try (var stream = SimulationController.class.getResourceAsStream(resource)) {
+            if (stream == null) {
+                send(x, 404, "text/plain", "Страница не найдена");
+                return;
+            }
+            send(x, 200, type, new String(stream.readAllBytes(), StandardCharsets.UTF_8));
+        }
     }
 
     private boolean acceptGet(HttpExchange x) throws IOException {
