@@ -23,3 +23,13 @@ summary { cursor: pointer; }
 #journal { border: 1px solid #aaa; max-height: 260px; overflow: auto; }
 .entry { display: flex; gap: 12px; padding: 4px 6px; border-bottom: 1px solid #ddd; }
 time { min-width: 52px; }
+
+#parameters { border: 1px solid #999; padding: 8px; margin: 12px 0; }
+#parameter-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px; margin-top: 10px; }
+fieldset { min-width: 0; border: 1px solid #aaa; }
+.field { display: block; margin: 8px 0; }
+.field label { display: block; margin-bottom: 3px; }
+.field input { width: 100px; font: inherit; }
+.field-error { display: block; color: #a00; font-size: 13px; }
+[aria-invalid="true"] { outline: 1px solid #a00; }
+#form-status { min-height: 18px; }

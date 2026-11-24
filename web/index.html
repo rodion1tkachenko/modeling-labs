@@ -7,6 +7,17 @@
 <main>
 <h1>Лабораторная № 1. Киностудия</h1>
 <p>Вариант 30 · Модельное время <b id="clock">0 / 720 ч</b></p>
+<details id="parameters">
+<summary>Параметры модели</summary>
+<form id="parameter-form" novalidate>
+  <div id="parameter-fields"></div>
+  <p>Времена — от 0,5 до 720 ч, шаг 0,5 ч. Пороги относятся к числу ожидающих заявок.
+  В1 и В2 совместно готовят одну заявку. Шаг расчёта — 0,5 ч.</p>
+  <button id="apply" type="submit">Применить и начать заново</button>
+  <button id="defaults" type="button">Заполнить значениями варианта 30</button>
+  <p id="form-status" role="status"></p>
+</form>
+</details>
 <div class="controls">
   <button id="play">Старт</button><button id="step">Шаг +0,5 ч</button>
   <button id="next">Следующее событие</button><button id="reset">Сначала</button>
@@ -15,9 +26,10 @@
 <input id="seek" aria-label="Модельное время" type="range" min="0" max="1440" value="0">
 <p class="hint">Синие стрелки показывают переходы на выбранном шаге. Номер у стрелки — номер заявки.</p>
 <div class="diagram"><svg id="flow" viewBox="0 0 960 548" role="img" aria-label="Маршрут заявок от четырёх источников через очереди и группы до выхода или возврата в Q2"></svg></div>
+<p id="operation-times"></p>
 <p id="current" aria-label="Переходы на текущем шаге"></p>
 <details><summary>Состав очередей</summary><p><b>Q1:</b> <span id="q1"></span></p><p><b>Q2:</b> <span id="q2"></span></p></details>
 <h2>Результаты к текущему часу</h2><table><tbody id="metrics"></tbody></table>
-<h2>Протокол событий</h2><p><a href="/protocol.csv" download="protocol.csv">Скачать полный протокол (CSV)</a></p>
+<h2>Протокол событий</h2><p><a id="download" href="/protocol.csv" download="protocol.csv">Скачать полный протокол (CSV)</a></p>
 <div id="journal"></div>
 </main><script src="/app.js"></script></html>
