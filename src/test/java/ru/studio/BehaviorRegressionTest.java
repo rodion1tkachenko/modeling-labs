@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.zip.GZIPInputStream;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import ru.studio.model.Job;
@@ -26,7 +27,7 @@ class BehaviorRegressionTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"default", "interval14", "zero-defects", "all-defects", "fractional",
-        "many-crews", "threshold12", "threshold13", "zero-threshold", "half-hour"})
+        "many-crews", "threshold12", "threshold13", "shooting-threshold12", "shooting-threshold13", "zero-threshold", "half-hour"})
     void matchesEveryLegacyFrameAndCsvByte(String scenario) throws Exception {
         JsonNode legacy = json.readTree(readFixture(scenario + ".json.gz"));
         Map<String, String> input = new LinkedHashMap<>();
@@ -47,6 +48,13 @@ class BehaviorRegressionTest {
         JsonNode wire = json.valueToTree(ExperimentDto.from(result));
         assertEquals(expectedFrames.size(), wire.get("frames").size());
         assertTrue(wire.get("frames").get(0).get("prep").get(0).has("remainingHours"));
+    }
+
+    @Test
+    void thresholdFixturesExerciseDifferentDecisions() throws Exception {
+        assertFalse(java.util.Arrays.equals(readFixture("threshold12.csv.gz"), readFixture("threshold13.csv.gz")));
+        assertFalse(java.util.Arrays.equals(readFixture("shooting-threshold12.csv.gz"),
+            readFixture("shooting-threshold13.csv.gz")));
     }
 
     private byte[] readFixture(String name) throws Exception {
