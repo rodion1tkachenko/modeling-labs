@@ -1,3 +1,7 @@
+package ru.studio;
+
+import ru.studio.service.SimulationService;
+import ru.studio.web.SimulationController;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
 
