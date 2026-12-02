@@ -2,6 +2,19 @@ import {$, element} from './dom.js';
 import {pause, setBusy, installExperiment} from './playback.js';
 
 let definitions = [], applying = false;
+const randomTimeKeys = new Set(['t11','t12','t13','t14','t2','t31','t32','t33','t34']);
+
+function updateModeFields() {
+  const stochastic = $('model-mode').value === '2';
+  $('seed-field').hidden = !stochastic;
+  for (const p of definitions) {
+    if (randomTimeKeys.has(p.key)) $('param-'+p.key).closest('.field').hidden = stochastic;
+  }
+  for (const group of $('parameter-fields').querySelectorAll('fieldset')) {
+    group.hidden = !group.querySelector('.field:not([hidden])');
+  }
+  clearErrors();
+}
 
 function buildForm() {
   const groups = new Map();
@@ -27,13 +40,14 @@ function buildForm() {
 }
 function fillDefaults() {
   for (const p of definitions) $('param-'+p.key).value = p.initial;
+  $('param-seed').value = 42;
   clearErrors();
   $('form-status').textContent = 'Поля заполнены. Нажмите «Применить и начать заново» для пересчёта.';
 }
 function clearErrors() {
-  for (const p of definitions) {
-    $('error-'+p.key).textContent='';
-    $('param-'+p.key).removeAttribute('aria-invalid');
+  for (const key of [...definitions.map(p => p.key), 'seed']) {
+    $('error-'+key).textContent='';
+    $('param-'+key).removeAttribute('aria-invalid');
   }
 }
 function showErrors(errors) {
@@ -47,10 +61,17 @@ async function applyParameters(event) {
   if (applying) return;
   clearErrors();
   const values = {}, errors = {};
+  const stochastic = $('model-mode').value === '2';
   for (const p of definitions) {
+    if (stochastic && randomTimeKeys.has(p.key)) continue;
     const input = $('param-'+p.key);
     values[p.key] = input.value;
     if (!input.validity.valid) errors[p.key]='От '+p.min+' до '+p.max+', шаг '+p.step;
+  }
+  if (stochastic) {
+    const seed = $('param-seed');
+    if (!seed.validity.valid) errors.seed = 'Введите целое число от −2147483648 до 2147483647.';
+    else values.seed = String(Number(seed.value));
   }
   if (Object.keys(errors).length) {
     showErrors(errors);
@@ -90,5 +111,7 @@ export async function initializeParameters() {
   fillDefaults();
   $('parameter-form').onsubmit = applyParameters;
   $('defaults').onclick = fillDefaults;
+  $('model-mode').onchange = updateModeFields;
+  updateModeFields();
   await loadExperiment(Object.fromEntries(definitions.map(p=>[p.key,p.initial])));
 }

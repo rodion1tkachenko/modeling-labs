@@ -2,14 +2,19 @@
 <html lang="ru">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Киностудия · Лабораторная № 1</title>
+<title>Киностудия · Моделирование систем</title>
 <link rel="stylesheet" href="/style.css">
 <main>
-<h1>Лабораторная № 1. Киностудия</h1>
+<h1>Киностудия · <span id="applied-mode">ЛР № 1</span></h1>
 <p>Вариант 30 · Модельное время <b id="clock">0 / 720 ч</b></p>
 <details id="parameters">
 <summary>Параметры модели</summary>
 <form id="parameter-form" novalidate>
+  <div class="controls">
+    <label>Модель <select id="model-mode"><option value="1">ЛР 1 · Постоянные времена</option><option value="2">ЛР 2 · Случайные времена</option></select></label>
+    <label id="seed-field" hidden>Seed <input type="number" id="param-seed" min="-2147483648" max="2147483647" step="1" required aria-describedby="error-seed"></label>
+  </div>
+  <span id="error-seed" class="field-error"></span>
   <div id="parameter-fields"></div>
   <p>Времена — от 0,5 до 720 ч, шаг 0,5 ч. Пороги относятся к числу ожидающих заявок.
   В1 и В2 совместно готовят одну заявку. Шаг расчёта — 0,5 ч.</p>
@@ -30,6 +35,18 @@
 <p id="current" aria-label="Переходы на текущем шаге"></p>
 <details><summary>Состав очередей</summary><p><b>Q1:</b> <span id="q1"></span></p><p><b>Q2:</b> <span id="q2"></span></p></details>
 <h2>Результаты к текущему часу</h2><table><tbody id="metrics"></tbody></table>
+<details id="generator-panel" hidden>
+  <summary>Проверка генераторов ЛР № 2</summary>
+  <p id="generator-status" role="status"></p>
+  <div id="generator-result" hidden>
+    <label>Величина <select id="generator-variable"></select></label>
+    <p id="generator-parameters"></p>
+    <svg id="generator-chart" viewBox="0 0 640 225" role="img" aria-label="Гистограмма выборки и теоретическая плотность"></svg>
+    <p class="hint">Столбцы — гистограмма выборки. Красная линия — теоретическая плотность.</p>
+    <p id="generator-pearson"></p>
+    <table><tbody id="generator-moments"></tbody></table>
+  </div>
+</details>
 <h2>Протокол событий</h2><p><a id="download" href="/protocol.csv" download="protocol.csv">Скачать полный протокол (CSV)</a></p>
 <div id="journal"></div>
 </main><script type="module" src="/app.js"></script></html>

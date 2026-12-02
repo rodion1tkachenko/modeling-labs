@@ -33,3 +33,11 @@ fieldset { min-width: 0; border: 1px solid #aaa; }
 .field-error { display: block; color: #a00; font-size: 13px; }
 [aria-invalid="true"] { outline: 1px solid #a00; }
 #form-status { min-height: 18px; }
+.field[hidden], fieldset[hidden] { display: none; }
+#generator-panel { border: 1px solid #999; padding: 8px; margin: 12px 0; }
+#generator-chart { display: block; width: min(100%, 640px); }
+#generator-chart text { font: 12px Arial, sans-serif; }
+#generator-chart .axis { fill: none; stroke: #555; }
+.histogram-bar { fill: #96b5dc; }
+.density-curve { fill: none; stroke: #9c2323; stroke-width: 2; }
+#generator-moments th { border: 1px solid #aaa; padding: 3px 10px; text-align: left; }
