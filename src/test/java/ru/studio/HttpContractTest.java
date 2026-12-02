@@ -44,13 +44,36 @@ class HttpContractTest {
     @Test
     void servesModulesAndPageFromClasspath() throws Exception {
         assertTrue(get("/").body().contains("type=\"module\""));
-        for (String module : new String[]{"app.js", "diagram.js", "parameters.js", "playback.js", "dom.js"}) {
+        for (String module : new String[]{"app.js", "diagram.js", "parameters.js", "playback.js", "dom.js", "generators.js"}) {
             var response = get("/" + module);
             assertEquals(200, response.statusCode());
             assertTrue(response.headers().firstValue("Content-Type").orElseThrow().contains("text/javascript"));
         }
         assertEquals(404, get("/unknown.js").statusCode());
         assertEquals(17, json.readTree(get("/api/parameters").body()).size());
+    }
+
+    @Test
+    void supportsSeededRunDiagnosticsAndCsvWithMatchingParameters() throws Exception {
+        String query = "?seed=42&duration=20.5";
+        var response = get("/api/run" + query);
+        assertEquals(200, response.statusCode());
+        var result = json.readTree(response.body());
+        assertEquals(42, result.get("seed").asInt());
+        assertEquals(42, result.get("frames").size());
+        assertEquals(response.body(), get("/api/run" + query).body());
+        assertFalse(json.readTree(get("/api/run").body()).has("seed"));
+
+        var csv = get("/protocol.csv" + query);
+        assertEquals(200, csv.statusCode());
+        assertEquals(43, csv.body().lines().count());
+        assertTrue(csv.body().lines().skip(1).allMatch(line -> line.endsWith(";42")));
+
+        var diagnostics = get("/api/generators?seed=42");
+        assertEquals(200, diagnostics.statusCode());
+        assertEquals(9, json.readTree(diagnostics.body()).get("checks").size());
+        assertEquals(400, get("/api/generators").statusCode());
+        assertEquals(400, get("/api/run?seed=2147483648").statusCode());
     }
 
     @Test
