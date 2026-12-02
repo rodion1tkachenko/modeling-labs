@@ -4,9 +4,11 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
-/** Детерминированная модель киностудии. Один экземпляр обслуживает один эксперимент. */
+/** Модель киностудии. Один экземпляр обслуживает один эксперимент. */
 public final class Studio {
     private final SimulationConfig config;
+    private final Lab2Timings stochastic;
+    private final int[] nextArrivals = new int[MaterialCategory.values().length];
     private final List<Job> preparationQueue = new ArrayList<>();
     private final List<Job> shootingQueue = new ArrayList<>();
     private final List<Crew> preparationCrews;
@@ -20,7 +22,13 @@ public final class Studio {
     private long waitingTicks;
 
     public Studio(SimulationConfig config) {
+        this(config, null);
+    }
+
+    public Studio(SimulationConfig config, Integer seed) {
         this.config = config;
+        stochastic = seed == null ? null : new Lab2Timings(seed);
+        for (MaterialCategory category : MaterialCategory.values()) scheduleArrival(category);
         preparationCrews = createCrews("И", config.permanentPreparationCrews());
         preparationCrews.add(new Crew("В1 + В2"));
         shootingCrews = createCrews("С", config.shootingCrews());
@@ -95,16 +103,22 @@ public final class Studio {
     }
 
     /**
-     * Создаёт периодические поступления. Первое происходит через заданный интервал.
+     * Создаёт заявки в запланированные сроки. После поступления назначает следующее.
      * При совпадении времени номера выдаются в порядке MaterialCategory.
      */
     private void acceptArrivals() {
         for (MaterialCategory category : MaterialCategory.values()) {
-            if (tick % config.timing(category).arrivalIntervalTicks() != 0) continue;
+            if (tick != nextArrivals[category.ordinal()]) continue;
             Job job = new Job(++arrived, category, false, tick);
             preparationQueue.add(job);
             recordTransition(job, category.label(), "Q1", "Поступление → Q1");
+            scheduleArrival(category);
         }
+    }
+
+    private void scheduleArrival(MaterialCategory category) {
+        int interval = stochastic == null ? config.timing(category).arrivalIntervalTicks() : stochastic.arrival(category);
+        nextArrivals[category.ordinal()] = tick + interval;
     }
 
     /**
@@ -127,7 +141,8 @@ public final class Studio {
             boolean temporary = index == config.permanentPreparationCrews();
             if (!crew.isFree() || preparationQueue.isEmpty()) continue;
             if (temporary && preparationQueue.size() <= config.temporaryCrewThreshold()) continue;
-            startOperation(crew, preparationQueue, "Q1", config.preparationTicks(), Operation.PREPARATION);
+            int duration = stochastic == null ? config.preparationTicks() : stochastic.preparation();
+            startOperation(crew, preparationQueue, "Q1", duration, Operation.PREPARATION);
             preparations++;
             if (temporary) temporaryPreparations++;
         }
@@ -148,11 +163,15 @@ public final class Studio {
                 boolean accelerated = shootingQueue.size() > config.acceleratedShootingThreshold();
                 shootings++;
                 if (accelerated) acceleratedShootings++;
-                int duration = accelerated ? config.acceleratedShootingTicks() : config.timing(job.category()).shootingTicks();
+                int duration = accelerated ? config.acceleratedShootingTicks() : regularShootingTicks(job.category());
                 Operation operation = accelerated ? Operation.ACCELERATED_SHOOTING : Operation.SHOOTING;
                 startOperation(crew, shootingQueue, "Q2", duration, operation);
             }
         }
+    }
+
+    private int regularShootingTicks(MaterialCategory category) {
+        return stochastic == null ? config.timing(category).shootingTicks() : stochastic.shooting(category);
     }
 
     /**
