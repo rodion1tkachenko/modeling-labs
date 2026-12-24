@@ -57,9 +57,9 @@ flowchart LR
 - `web.SimulationController` обслуживает HTTP. `ParameterCatalog` проверяет поля формы и переводит обозначения из методички в типизированную конфигурацию. `web.dto` задаёт JSON-контракт, сериализация выполняется Jackson.
 - В `src/main/resources/static` находятся страница, стили и JavaScript-модули. `diagram.js` строит схему, `parameters.js` управляет формой, `playback.js` воспроизводит расчёт, `app.js` связывает запуск интерфейса.
 
-Для чтения алгоритма начать с `Studio.step()`. Для HTTP — с `SimulationController.register()`.
+Расчёт ЛР № 1 начинается с `Studio.step()`, ЛР № 2 — с `Studio.advanceToNextEvent()`. Для HTTP начните с `SimulationController.register()`.
 
-## Один шаг модели
+## Шаг расчёта ЛР № 1
 
 Один такт соответствует 0,5 часа. `Studio.step()` последовательно завершает подготовку, завершает съёмки и исправления, принимает поступления, сортирует Q2, назначает инвентарные группы и назначает съёмочные группы.
 

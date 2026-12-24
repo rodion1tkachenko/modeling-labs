@@ -22,7 +22,24 @@ public record StudioSnapshot(
         events = List.copyOf(events);
     }
 
-    public record CrewState(String name, Job job, Operation operation, int remainingTicks) {}
+    /**
+     * Строит кадр для более позднего такта до ближайшего события.
+     * Очереди и статистика сохраняются, у занятых групп уменьшается остаток времени,
+     * список событий и переходов пуст. Состояние самой модели не меняется.
+     */
+    public StudioSnapshot atIdleTick(int sampleTick) {
+        int elapsed = sampleTick - tick;
+        return new StudioSnapshot(sampleTick, preparationQueue, shootingQueue,
+            preparationCrews.stream().map(crew -> crew.afterIdleTicks(elapsed)).toList(),
+            shootingCrews.stream().map(crew -> crew.afterIdleTicks(elapsed)).toList(),
+            statistics, List.of(), List.of());
+    }
+
+    public record CrewState(String name, Job job, Operation operation, int remainingTicks) {
+        private CrewState afterIdleTicks(int elapsed) {
+            return job == null ? this : new CrewState(name, job, operation, remainingTicks - elapsed);
+        }
+    }
     public record Transition(int job, String from, String to) {}
 
     public record Statistics(int arrived, int completed, int checks, int defects,
