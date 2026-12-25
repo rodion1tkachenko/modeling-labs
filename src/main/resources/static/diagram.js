@@ -27,7 +27,7 @@ function route(from,to,d,x,y) {
   const ids = svg('text',{x,y,class:'ids'},group);
   routes.set(from+'→'+to,{group,ids});
 }
-export function buildDiagram(appliedConfig) {
+export function buildDiagram(appliedConfig, stochastic) {
   $('flow').replaceChildren();
   routes.clear();
   captions.clear();
@@ -70,7 +70,7 @@ export function buildDiagram(appliedConfig) {
   route(filmPool,'Выход',`M428 ${filmBottom} V${exitY}`,480,exitY-16);
 
   sourceNames.forEach((name,i) =>
-    box(name,10+218*i,8,190,46,name,'Каждые '+number(appliedConfig['t1'+(i+1)])+' ч'));
+    box(name,10+218*i,8,190,46,name,stochastic ? 'Интервалы по Релею' : 'Каждые '+number(appliedConfig['t1'+(i+1)])+' ч'));
   box('Q1',182,91,492,46,'Q1 · Очередь инвентаризации (FIFO)','');
   prepNames.forEach((name,i) => {
     const title = i === appliedConfig.n11
@@ -84,9 +84,11 @@ export function buildDiagram(appliedConfig) {
   for(let i=0;i<appliedConfig.n21;i++)
     box('С'+(i+1),46+(i%6)*128,filmY+28+Math.floor(i/6)*65,125,51,'С'+(i+1),'');
   box('Выход',225,exitY,406,46,'Выход · Готовый материал','');
-  $('operation-times').textContent = 'Подготовка: '+number(appliedConfig.t2)
-    +' ч. Съёмки: '+['t31','t32','t33','t34'].map(k=>number(appliedConfig[k])).join(' / ')
-    +' ч. Ускоренные: '+number(appliedConfig.t4)+' ч. Исправление: '+number(appliedConfig.t5)+' ч.';
+  const regularTimes = stochastic ? 'Подготовка: нормальное распределение. Обычные съёмки: логистическое.'
+    : 'Подготовка: '+number(appliedConfig.t2)+' ч. Съёмки: '
+      +['t31','t32','t33','t34'].map(k=>number(appliedConfig[k])).join(' / ')+' ч.';
+  $('operation-times').textContent = regularTimes
+    +' Ускоренные: '+number(appliedConfig.t4)+' ч. Исправление: '+number(appliedConfig.t5)+' ч.';
 }
 export function showFlow(s) {
   const idsByRoute = new Map();

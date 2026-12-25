@@ -3,10 +3,21 @@ package ru.studio.model;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.PriorityQueue;
 
-/** Детерминированная модель киностудии. Один экземпляр обслуживает один эксперимент. */
+/** Модель киностудии. Один экземпляр обслуживает один эксперимент. */
 public final class Studio {
+    // Порядок типов задаёт очередность обработки событий одного такта.
+    private enum EventType { PREPARATION_FINISHED, SHOOTING_FINISHED, ARRIVAL }
+    private record ScheduledEvent(int tick, EventType type, int index) {}
+
     private final SimulationConfig config;
+    private final Lab2Timings stochastic;
+    private final int[] nextArrivals = new int[MaterialCategory.values().length];
+    private final PriorityQueue<ScheduledEvent> calendar = new PriorityQueue<>(
+        Comparator.comparingInt(ScheduledEvent::tick)
+            .thenComparing(ScheduledEvent::type)
+            .thenComparingInt(ScheduledEvent::index));
     private final List<Job> preparationQueue = new ArrayList<>();
     private final List<Job> shootingQueue = new ArrayList<>();
     private final List<Crew> preparationCrews;
@@ -20,7 +31,13 @@ public final class Studio {
     private long waitingTicks;
 
     public Studio(SimulationConfig config) {
+        this(config, null);
+    }
+
+    public Studio(SimulationConfig config, Integer seed) {
         this.config = config;
+        stochastic = seed == null ? null : new Lab2Timings(seed);
+        for (MaterialCategory category : MaterialCategory.values()) scheduleArrival(category);
         preparationCrews = createCrews("И", config.permanentPreparationCrews());
         preparationCrews.add(new Crew("В1 + В2"));
         shootingCrews = createCrews("С", config.shootingCrews());
@@ -42,12 +59,54 @@ public final class Studio {
      */
     public void step() {
         if (isFinished()) return;
-        tick++;
-        events.clear();
-        transitions.clear();
+        beginTick(tick + 1);
+        if (stochastic != null) {
+            if (!calendar.isEmpty() && calendar.element().tick() == tick) processScheduledEvents();
+            return;
+        }
         finishPreparation();
         finishShootingAndRepairs();
         acceptArrivals();
+        assignWaitingJobs();
+    }
+
+    /**
+     * В ЛР № 2 переносит модельное время к ближайшему событию.
+     * Когда календарь пуст или ближайшее событие за горизонтом, возвращает false
+     * и оставляет состояние в моменте последнего обработанного события.
+     */
+    public boolean advanceToNextEvent() {
+        ScheduledEvent next = calendar.peek();
+        if (next == null || next.tick() > config.durationTicks()) return false;
+        beginTick(next.tick());
+        processScheduledEvents();
+        return true;
+    }
+
+    private void beginTick(int targetTick) {
+        tick = targetTick;
+        events.clear();
+        transitions.clear();
+    }
+
+    /**
+     * Выполняет все записи одного времени. Сначала завершается подготовка,
+     * затем съёмка и исправления в порядке групп, потом идут поступления
+     * в порядке категорий. Заявки выдаются группам после всей пачки событий.
+     */
+    private void processScheduledEvents() {
+        while (!calendar.isEmpty() && calendar.element().tick() == tick) {
+            ScheduledEvent event = calendar.remove();
+            switch (event.type()) {
+                case PREPARATION_FINISHED -> completePreparation(preparationCrews.get(event.index()));
+                case SHOOTING_FINISHED -> completeShootingOrRepair(shootingCrews.get(event.index()));
+                case ARRIVAL -> acceptArrival(MaterialCategory.values()[event.index()]);
+            }
+        }
+        assignWaitingJobs();
+    }
+
+    private void assignWaitingJobs() {
         sortShootingQueue();
         assignPreparationCrews();
         assignShootingCrews();
@@ -56,11 +115,14 @@ public final class Studio {
     /** Освобождает завершившие подготовку группы и передаёт их заявки в Q2. */
     private void finishPreparation() {
         for (Crew crew : preparationCrews) {
-            if (!crew.finishesAt(tick)) continue;
-            Job job = crew.release();
-            shootingQueue.add(job.enterQueue(tick, false));
-            recordTransition(job, crew.name(), "Q2", crew.name() + " завершила подготовку → Q2");
+            if (crew.finishesAt(tick)) completePreparation(crew);
         }
+    }
+
+    private void completePreparation(Crew crew) {
+        Job job = crew.release();
+        shootingQueue.add(job.enterQueue(tick, false));
+        recordTransition(job, crew.name(), "Q2", crew.name() + " завершила подготовку → Q2");
     }
 
     /**
@@ -69,18 +131,21 @@ public final class Studio {
      */
     private void finishShootingAndRepairs() {
         for (Crew crew : shootingCrews) {
-            if (!crew.finishesAt(tick)) continue;
-            Job job = crew.release();
-            if (!job.repair() && hasDefectAtNextCheck()) {
-                defects++;
-                shootingQueue.add(job.enterQueue(tick, true));
-                recordTransition(job, crew.name(), "Q2",
-                    crew.name() + " завершила съёмку · недочёты → хвост Q2");
-            } else {
-                completed++;
-                String action = job.repair() ? " завершила исправление" : " завершила съёмку";
-                recordTransition(job, crew.name(), "Выход", crew.name() + action + " → выход");
-            }
+            if (crew.finishesAt(tick)) completeShootingOrRepair(crew);
+        }
+    }
+
+    private void completeShootingOrRepair(Crew crew) {
+        Job job = crew.release();
+        if (!job.repair() && hasDefectAtNextCheck()) {
+            defects++;
+            shootingQueue.add(job.enterQueue(tick, true));
+            recordTransition(job, crew.name(), "Q2",
+                crew.name() + " завершила съёмку · недочёты → хвост Q2");
+        } else {
+            completed++;
+            String action = job.repair() ? " завершила исправление" : " завершила съёмку";
+            recordTransition(job, crew.name(), "Выход", crew.name() + action + " → выход");
         }
     }
 
@@ -95,15 +160,28 @@ public final class Studio {
     }
 
     /**
-     * Создаёт периодические поступления. Первое происходит через заданный интервал.
+     * Создаёт заявки в запланированные сроки. После поступления назначает следующее.
      * При совпадении времени номера выдаются в порядке MaterialCategory.
      */
     private void acceptArrivals() {
         for (MaterialCategory category : MaterialCategory.values()) {
-            if (tick % config.timing(category).arrivalIntervalTicks() != 0) continue;
-            Job job = new Job(++arrived, category, false, tick);
-            preparationQueue.add(job);
-            recordTransition(job, category.label(), "Q1", "Поступление → Q1");
+            if (tick == nextArrivals[category.ordinal()]) acceptArrival(category);
+        }
+    }
+
+    private void acceptArrival(MaterialCategory category) {
+        Job job = new Job(++arrived, category, false, tick);
+        preparationQueue.add(job);
+        recordTransition(job, category.label(), "Q1", "Поступление → Q1");
+        scheduleArrival(category);
+    }
+
+    /** Планирует первое или следующее поступление только для указанного потока. */
+    private void scheduleArrival(MaterialCategory category) {
+        if (stochastic == null) {
+            nextArrivals[category.ordinal()] = tick + config.timing(category).arrivalIntervalTicks();
+        } else {
+            calendar.add(new ScheduledEvent(tick + stochastic.arrival(category), EventType.ARRIVAL, category.ordinal()));
         }
     }
 
@@ -127,7 +205,8 @@ public final class Studio {
             boolean temporary = index == config.permanentPreparationCrews();
             if (!crew.isFree() || preparationQueue.isEmpty()) continue;
             if (temporary && preparationQueue.size() <= config.temporaryCrewThreshold()) continue;
-            startOperation(crew, preparationQueue, "Q1", config.preparationTicks(), Operation.PREPARATION);
+            int duration = stochastic == null ? config.preparationTicks() : stochastic.preparation();
+            startOperation(crew, index, preparationQueue, "Q1", duration, Operation.PREPARATION);
             preparations++;
             if (temporary) temporaryPreparations++;
         }
@@ -139,32 +218,43 @@ public final class Studio {
      * Исправление занимает ту же общую группу на фиксированное время независимо от порога.
      */
     private void assignShootingCrews() {
-        for (Crew crew : shootingCrews) {
+        for (int index = 0; index < shootingCrews.size(); index++) {
+            Crew crew = shootingCrews.get(index);
             if (!crew.isFree() || shootingQueue.isEmpty()) continue;
             Job job = shootingQueue.getFirst();
             if (job.repair()) {
-                startOperation(crew, shootingQueue, "Q2", config.repairTicks(), Operation.REPAIR);
+                startOperation(crew, index, shootingQueue, "Q2", config.repairTicks(), Operation.REPAIR);
             } else {
                 boolean accelerated = shootingQueue.size() > config.acceleratedShootingThreshold();
                 shootings++;
                 if (accelerated) acceleratedShootings++;
-                int duration = accelerated ? config.acceleratedShootingTicks() : config.timing(job.category()).shootingTicks();
+                int duration = accelerated ? config.acceleratedShootingTicks() : regularShootingTicks(job.category());
                 Operation operation = accelerated ? Operation.ACCELERATED_SHOOTING : Operation.SHOOTING;
-                startOperation(crew, shootingQueue, "Q2", duration, operation);
+                startOperation(crew, index, shootingQueue, "Q2", duration, operation);
             }
         }
     }
 
+    private int regularShootingTicks(MaterialCategory category) {
+        return stochastic == null ? config.timing(category).shootingTicks() : stochastic.shooting(category);
+    }
+
     /**
      * Извлекает головную заявку, учитывает завершённое ожидание и занимает группу.
-     * Длительность фиксируется в момент старта и больше не пересчитывается.
+     * Длительность фиксируется в момент старта. В ЛР № 2 завершение сразу заносится в календарь.
      */
-    private void startOperation(Crew crew, List<Job> queue, String source,
+    private void startOperation(Crew crew, int crewIndex, List<Job> queue, String source,
                                 int durationTicks, Operation operation) {
         Job job = queue.removeFirst();
         queueVisits++;
         waitingTicks += tick - job.enteredTick();
-        crew.assign(job, tick + durationTicks, operation);
+        int completionTick = tick + durationTicks;
+        crew.assign(job, completionTick, operation);
+        if (stochastic != null) {
+            EventType type = operation == Operation.PREPARATION
+                ? EventType.PREPARATION_FINISHED : EventType.SHOOTING_FINISHED;
+            calendar.add(new ScheduledEvent(completionTick, type, crewIndex));
+        }
         recordTransition(job, source, crew.name(),
             crew.name() + " · " + operation.label() + " на " + SimulationConfig.hours(durationTicks) + " ч");
     }

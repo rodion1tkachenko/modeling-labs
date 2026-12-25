@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import ru.studio.model.SimulationConfig;
 import ru.studio.service.SimulationService;
 import ru.studio.service.CsvExporter;
+import ru.studio.service.GeneratorDiagnostics;
 import ru.studio.web.dto.ExperimentDto;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -18,6 +19,7 @@ public final class SimulationController {
     private final SimulationService service;
     private final ObjectMapper json = new ObjectMapper();
     private final CsvExporter csvExporter = new CsvExporter();
+    private final GeneratorDiagnostics diagnostics = new GeneratorDiagnostics();
 
     public SimulationController(SimulationService service) {
         this.service = service;
@@ -28,6 +30,7 @@ public final class SimulationController {
             if (acceptGet(x)) send(x, 200, "application/json", json.writeValueAsString(ParameterCatalog.PARAMETERS));
         });
         server.createContext("/api/run", x -> experiment(x, false));
+        server.createContext("/api/generators", this::generatorChecks);
         server.createContext("/protocol.csv", x -> experiment(x, true));
         server.createContext("/", this::page);
     }
@@ -39,8 +42,15 @@ public final class SimulationController {
     private void experiment(HttpExchange x, boolean csv) throws IOException {
         if (!acceptGet(x)) return;
         try {
-            SimulationConfig config = parseConfig(x.getRequestURI().getRawQuery());
-            SimulationService.Result result = service.run(config);
+            Map<String, String> values = queryValues(x.getRequestURI().getRawQuery());
+            Integer seed = parseSeed(values.remove("seed"));
+            if (seed != null || values.isEmpty()) {
+                var defaults = ParameterCatalog.defaultValues();
+                defaults.putAll(values);
+                values = defaults;
+            }
+            SimulationConfig config = ParameterCatalog.parse(values);
+            SimulationService.Result result = service.run(config, seed);
             if (csv) x.getResponseHeaders().set("Content-Disposition", "attachment; filename=protocol.csv");
             send(x, 200, csv ? "text/csv" : "application/json", csv ? csvExporter.export(result) : json.writeValueAsString(ExperimentDto.from(result)));
         } catch (ParameterCatalog.Invalid e) {
@@ -50,17 +60,38 @@ public final class SimulationController {
         }
     }
 
-    /** Декодирует прежний набор query-параметров; пустой запрос означает вариант 30. */
-    static SimulationConfig parseConfig(String query) {
-        if (query == null || query.isEmpty()) return ParameterCatalog.parse(ParameterCatalog.defaultValues());
+    private void generatorChecks(HttpExchange x) throws IOException {
+        if (!acceptGet(x)) return;
+        try {
+            Integer seed = parseSeed(queryValues(x.getRequestURI().getRawQuery()).get("seed"));
+            if (seed == null) throw new ParameterCatalog.Invalid(Map.of("seed", "Укажите seed"));
+            send(x, 200, "application/json", json.writeValueAsString(diagnostics.run(seed)));
+        } catch (ParameterCatalog.Invalid e) {
+            send(x, 400, "application/json", json.writeValueAsString(Map.of("errors", e.errors())));
+        } catch (IllegalArgumentException e) {
+            send(x, 400, "application/json", "{\"error\":\"Некорректные параметры запроса\"}");
+        }
+    }
+
+    private Integer parseSeed(String seed) {
+        if (seed == null) return null;
+        try {
+            return Integer.valueOf(seed);
+        } catch (NumberFormatException e) {
+            throw new ParameterCatalog.Invalid(Map.of("seed", "Введите целое число от −2147483648 до 2147483647"));
+        }
+    }
+
+    private Map<String, String> queryValues(String query) {
         Map<String, String> values = new LinkedHashMap<>();
+        if (query == null || query.isEmpty()) return values;
         for (String pair : query.split("&")) {
             String[] parts = pair.split("=", 2);
             String key = URLDecoder.decode(parts[0], StandardCharsets.UTF_8);
             String value = parts.length == 2 ? URLDecoder.decode(parts[1], StandardCharsets.UTF_8) : "";
             values.put(key, value);
         }
-        return ParameterCatalog.parse(values);
+        return values;
     }
 
     private void page(HttpExchange x) throws IOException {
@@ -68,7 +99,7 @@ public final class SimulationController {
         String path = x.getRequestURI().getPath();
         String type = switch (path) {
             case "/" -> "text/html";
-            case "/app.js", "/diagram.js", "/parameters.js", "/playback.js", "/dom.js" -> "text/javascript";
+            case "/app.js", "/diagram.js", "/parameters.js", "/playback.js", "/dom.js", "/generators.js" -> "text/javascript";
             case "/style.css" -> "text/css";
             default -> null;
         };

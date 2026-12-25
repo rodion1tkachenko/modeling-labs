@@ -1,8 +1,9 @@
 import {$, number, element} from './dom.js';
 import {buildDiagram, showFlow} from './diagram.js';
+import {installGeneratorChecks} from './generators.js';
 
 let frames = [], index = 0, timer = null;
-let appliedConfig = null, applying = false;
+let appliedConfig = null, applying = false, firstArrival;
 
 export function pause() {
   clearInterval(timer);
@@ -27,7 +28,8 @@ function render() {
       row.append(element('time',number(frames[i].time)+' ч'),element('span',msg)); rows.push(row);
     }
   }
-  $('journal').replaceChildren(...(rows.length?rows:[element('span','Первое поступление — в '+number(Math.min(...['t11','t12','t13','t14'].map(k=>appliedConfig[k])))+' ч.')]));
+  $('journal').replaceChildren(...(rows.length ? rows : [element('span', firstArrival
+    ? 'Первое поступление — в '+number(firstArrival.time)+' ч.' : 'На этом горизонте поступлений нет.')]));
   const done = index === frames.length-1;
   if(done) pause();
   $('play').disabled = $('step').disabled = $('next').disabled = done || applying;
@@ -45,16 +47,22 @@ function run() {
 export function installExperiment(result) {
   frames = result.frames;
   appliedConfig = result.config;
+  const seed = result.seed ?? null;
+  firstArrival = frames.find(frame => frame.arrived > 0);
   index = 0;
   $('seek').max = frames.length-1;
-  $('download').href='/protocol.csv?'+new URLSearchParams(appliedConfig);
-  buildDiagram(appliedConfig);
+  const query = new URLSearchParams(appliedConfig);
+  if (seed !== null) query.set('seed', seed);
+  $('download').href='/protocol.csv?'+query;
+  $('applied-mode').textContent = seed === null ? 'ЛР № 1' : 'ЛР № 2 · seed '+seed;
+  buildDiagram(appliedConfig, seed !== null);
+  installGeneratorChecks(seed);
   pause();
 }
 
 export function setBusy(busy) {
   applying = busy;
-  for (const input of $('parameter-form').querySelectorAll('input,button')) input.disabled=busy;
+  for (const input of $('parameter-form').querySelectorAll('input,button,select')) input.disabled=busy;
   for (const id of ['play','step','next','reset','seek','speed']) $(id).disabled=busy;
   if (!busy && frames.length) render();
 }
